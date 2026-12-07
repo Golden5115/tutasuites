@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { verifyOmsOrderPayment } from "@/lib/oms/service"
 import crypto from "crypto"
 
 export async function POST(request: Request) {
@@ -24,9 +25,10 @@ export async function POST(request: Request) {
   const event = JSON.parse(body)
 
   if (event.event === "charge.success") {
-    const { reference } = event.data
+    const { reference, metadata } = event.data
 
     try {
+      // 1. Hotel Reservation Payments (existing flow)
       const payment = await prisma.payment.findUnique({ where: { reference } })
       if (payment && payment.status !== "SUCCESS") {
         await prisma.payment.update({
@@ -38,6 +40,29 @@ export async function POST(request: Request) {
           data: {
             paymentStatus: "PAID",
             status: "CONFIRMED",
+          },
+        })
+      }
+
+      // 2. Tuta Grab & Go OMS Order Payments
+      const omsOrderId =
+        typeof metadata?.omsOrderId === "string" ? metadata.omsOrderId : null
+      const matchingOmsOrder = omsOrderId
+        ? await prisma.grabAndGoOrder.findUnique({ where: { id: omsOrderId } })
+        : await prisma.grabAndGoOrder.findFirst({
+            where: { paymentReference: reference },
+          })
+
+      if (matchingOmsOrder && matchingOmsOrder.paymentStatus !== "PAID") {
+        await verifyOmsOrderPayment({
+          orderId: matchingOmsOrder.id,
+          reference,
+          proofNote: "Confirmed via Paystack webhook",
+          actor: {
+            actorType: "WEBHOOK",
+            actorId: "paystack",
+            actorName: "Paystack Webhook",
+            actorRole: "WEBHOOK",
           },
         })
       }

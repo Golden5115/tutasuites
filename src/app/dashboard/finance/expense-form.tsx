@@ -23,10 +23,10 @@ export function ExpenseForm({ onSuccess }: ExpenseFormProps) {
     const form = e.currentTarget
     const formData = new FormData(form)
     const data = {
-      amount: formData.get("amount"),
-      category: formData.get("category"),
-      description: formData.get("description"),
-      date: formData.get("date"),
+      amount: String(formData.get("amount") ?? ""),
+      category: String(formData.get("category") ?? "OTHER"),
+      description: String(formData.get("description") ?? ""),
+      date: String(formData.get("date") ?? ""),
     }
 
     const result = await addExpense(data)

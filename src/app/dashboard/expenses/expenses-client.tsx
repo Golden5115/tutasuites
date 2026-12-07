@@ -1,14 +1,14 @@
 "use client"
 
 import { useState, useTransition } from "react"
-import { getExpensesOnlyData } from "@/app/actions/finance-actions"
+import { getExpensesOnlyData, type ExpenseLedgerItem } from "@/app/actions/finance-actions"
 import { ExpenseForm } from "@/app/dashboard/finance/expense-form"
 import { ExpenseList } from "@/app/dashboard/finance/expense-list"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Receipt, Fuel, Wrench, RefreshCw, Loader2, Sparkles } from "lucide-react"
+import { Receipt, Fuel, Wrench, RefreshCw, Sparkles } from "lucide-react"
 
 interface ExpensesClientProps {
-  initialExpenses: any[]
+  initialExpenses: ExpenseLedgerItem[]
   isAdmin: boolean
 }
 
@@ -133,7 +133,7 @@ export function ExpensesClient({ initialExpenses, isAdmin }: ExpensesClientProps
               </CardDescription>
             </CardHeader>
             <CardContent className="pt-4">
-              <ExpenseList expenses={expenses} isAdmin={isAdmin} />
+              <ExpenseList expenses={expenses} isAdmin={isAdmin} onDeleted={refreshExpenses} />
             </CardContent>
           </Card>
         </div>

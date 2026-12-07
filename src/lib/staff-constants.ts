@@ -89,14 +89,38 @@ export const SYSTEM_MODULES: ModuleDefinition[] = [
 export const ROLE_DEFINITIONS = [
   {
     value: "FRONT_DESK",
-    label: "Front Desk / Staff",
-    description: "Standard operational role. Access is restricted strictly to their assigned modules.",
+    label: "Front Desk / Cashier",
+    description: "Counter POS, check-ins, payment confirmation, and counter pickup handovers.",
     badgeClass: "bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/20",
+  },
+  {
+    value: "KITCHEN_STAFF",
+    label: "Kitchen Staff",
+    description: "Live kitchen queue management: accept/reject orders, start prep, mark ready, counter pickup.",
+    badgeClass: "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20",
+  },
+  {
+    value: "DISPATCHER",
+    label: "Dispatcher",
+    description: "Payment transfer verification, rider assignment, and doorstep delivery dispatch tracking.",
+    badgeClass: "bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border-cyan-500/20",
+  },
+  {
+    value: "DELIVERY_RIDER",
+    label: "Delivery Rider",
+    description: "View assigned delivery orders and confirm en-route & doorstep delivery completion.",
+    badgeClass: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20",
+  },
+  {
+    value: "MANAGER",
+    label: "Operations Manager",
+    description: "Full Grab & Go operations, staff dispatch overrides, refunds, and financial analytics.",
+    badgeClass: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/20",
   },
   {
     value: "ADMIN",
     label: "Administrator",
-    description: "Full system privileges. Can access all modules, manage staff accounts, and view all finances.",
+    description: "Full system privileges across all modules, staff accounts, pricing catalog, and finances.",
     badgeClass: "bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/20",
   },
 ]

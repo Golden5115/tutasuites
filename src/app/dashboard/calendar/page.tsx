@@ -7,18 +7,20 @@ import Link from "next/link"
 export default async function CalendarPage({
   searchParams,
 }: {
-  searchParams: { start?: string }
+  searchParams: Promise<{ start?: string }>
 }) {
   const session = await auth()
-  if (!session || (session.user as any)?.role !== "ADMIN") {
+  if (!session || (session.user as { role?: string } | undefined)?.role !== "ADMIN") {
     redirect("/dashboard")
   }
+
+  const resolvedSearchParams = await searchParams
 
   // Calculate Date Range (30 days)
   const today = new Date()
   today.setHours(0, 0, 0, 0)
   
-  const startDate = searchParams.start ? new Date(searchParams.start) : new Date(today)
+  const startDate = resolvedSearchParams.start ? new Date(resolvedSearchParams.start) : new Date(today)
   startDate.setDate(startDate.getDate() - 2) // Start 2 days ago for context
   
   const endDate = new Date(startDate)

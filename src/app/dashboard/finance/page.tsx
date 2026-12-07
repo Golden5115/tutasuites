@@ -3,9 +3,11 @@ import { redirect } from "next/navigation"
 import { getComprehensiveFinanceData } from "@/app/actions/finance-actions"
 import { FinanceDashboardClient } from "./finance-dashboard-client"
 
+export const dynamic = "force-dynamic"
+
 export default async function FinancePage() {
   const session = await auth()
-  const user = session?.user as any
+  const user = session?.user as { role?: string; modules?: string[] } | undefined
   const isAdmin = user?.role === "ADMIN"
   const hasFinanceModule = user?.modules?.includes("FINANCE")
 

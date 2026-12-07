@@ -153,11 +153,21 @@ export function StaffManagementClient({
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Role Filter */}
-          <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-xl border border-border/50 text-xs">
+          <div className="flex flex-wrap items-center gap-1 bg-muted/60 p-1 rounded-xl border border-border/50 text-xs">
             <span className="text-muted-foreground px-2 flex items-center gap-1 font-medium hidden md:inline-flex">
               <Filter className="w-3 h-3" /> Role:
             </span>
-            {(["ALL", "ADMIN", "FRONT_DESK"] as const).map((r) => (
+            {(
+              [
+                "ALL",
+                "ADMIN",
+                "MANAGER",
+                "KITCHEN_STAFF",
+                "DISPATCHER",
+                "DELIVERY_RIDER",
+                "FRONT_DESK",
+              ] as const
+            ).map((r) => (
               <button
                 key={r}
                 type="button"
@@ -168,7 +178,7 @@ export function StaffManagementClient({
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                {r === "ALL" ? "All" : r === "ADMIN" ? "Admin" : "Front Desk"}
+                {r === "ALL" ? "All" : r.replace(/_/g, " ")}
               </button>
             ))}
           </div>
@@ -284,7 +294,7 @@ export function StaffManagementClient({
                         ) : (
                           <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/10 px-2.5 py-0.5 text-xs font-semibold text-blue-700 dark:text-blue-300 border border-blue-500/20">
                             <Shield className="w-3 h-3 text-blue-500" />
-                            Front Desk
+                            {staff.role.replace(/_/g, " ")}
                           </span>
                         )}
                       </td>

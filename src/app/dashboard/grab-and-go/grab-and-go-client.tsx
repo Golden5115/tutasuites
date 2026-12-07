@@ -1,12 +1,19 @@
 "use client"
 
-import { useState, useTransition, useEffect } from "react"
+import { useState, useTransition, useEffect, useRef, useCallback } from "react"
 import {
   GrabAndGoMenuItem,
   createGrabAndGoOrder,
   getGrabAndGoOrders,
   getGrabAndGoAnalytics,
 } from "@/app/actions/grab-and-go-actions"
+import {
+  OmsKitchenBoard,
+  type OmsRiderDto,
+  type StaffPermissionFlags,
+} from "./oms-kitchen-board"
+import type { OmsOrderDto } from "@/lib/oms/service"
+import type { OmsStaffRole } from "@/lib/oms/constants"
 
 const GRAB_AND_GO_CATEGORIES = [
   "Rice",
@@ -17,6 +24,22 @@ const GRAB_AND_GO_CATEGORIES = [
   "Extras",
   "Drinks",
 ] as const
+
+function normalizeCounterCategory(category: string): string {
+  switch (category) {
+    case "Soup":
+      return "Soups"
+    case "Side":
+    case "Specialty":
+      return "Sides"
+    case "Drink":
+      return "Drinks"
+    case "Packaging":
+      return "Extras"
+    default:
+      return category
+  }
+}
 import { ThermalReceiptModal, ReceiptData } from "@/components/thermal-receipt-modal"
 import { printDailySummary } from "@/lib/daily-summary-print"
 import { Button } from "@/components/ui/button"
@@ -87,7 +110,12 @@ interface GrabAndGoClientProps {
   currentUserId: string
   currentUserName: string
   isAdmin: boolean
-  initialActiveView?: "counter" | "history"
+  initialActiveView?: "counter" | "kitchen" | "history"
+  initialOmsOrders?: OmsOrderDto[]
+  initialUnreadAlertCount?: number
+  initialRiders?: OmsRiderDto[]
+  staffRole?: OmsStaffRole
+  staffPermissions?: StaffPermissionFlags
 }
 
 const STATION_META: Record<
@@ -192,13 +220,40 @@ export function GrabAndGoClient({
   currentUserName,
   isAdmin,
   initialActiveView = "counter",
+  initialOmsOrders = [],
+  initialUnreadAlertCount = 0,
+  initialRiders = [],
+  staffRole = "FRONT_DESK",
+  staffPermissions = {
+    canAcceptOrReject: true,
+    canPrepare: true,
+    canCompletePickup: true,
+    canVerifyPayment: true,
+    canAssignRider: true,
+    canDispatch: true,
+    canCompleteDelivery: true,
+    canCancelOverride: isAdmin,
+    canRefund: isAdmin,
+    canViewAnalytics: isAdmin,
+    canCreateCounterOrder: true,
+  },
 }: GrabAndGoClientProps) {
   const STORAGE_KEY = `tuta_grab_and_go_packs_${currentUserId}`
 
-  const [activeView, setActiveView] = useState<"counter" | "history">(initialActiveView)
+  const [activeView, setActiveView] = useState<"counter" | "kitchen" | "history">(initialActiveView)
   const [catalog, setCatalog] = useState<GrabAndGoMenuItem[]>(initialCatalog)
   const [selectedStation, setSelectedStation] = useState<string>("All")
   const [searchQuery, setSearchQuery] = useState<string>("")
+
+  // Live OMS Kitchen & Dispatch state
+  const [omsOrders, setOmsOrders] = useState<OmsOrderDto[]>(initialOmsOrders)
+  const [unreadAlertCount, setUnreadAlertCount] = useState<number>(initialUnreadAlertCount)
+  const [riders, setRiders] = useState<OmsRiderDto[]>(initialRiders)
+  const [isSyncingOms, setIsSyncingOms] = useState<boolean>(false)
+  const [sseConnected, setSseConnected] = useState<boolean>(false)
+  const seenAlertOrderIdsRef = useRef<Set<string>>(
+    new Set(initialOmsOrders.filter((o) => o.unreadAlert).map((o) => o.id)),
+  )
 
   // Multi-pack queue state
   const [packs, setPacks] = useState<CustomerPackTab[]>([
@@ -226,31 +281,115 @@ export function GrabAndGoClient({
   const [dateFilter, setDateFilter] = useState<string>("today")
   const [historySearch, setHistorySearch] = useState<string>("")
   const [paymentFilter, setPaymentFilter] = useState<"ALL" | "CASH" | "POS" | "TRANSFER">("ALL")
-  const [lastKnownOrderCount, setLastKnownOrderCount] = useState<number>(initialOrders.length)
   const [newOrderAlert, setNewOrderAlert] = useState<{ id: string; customerName: string } | null>(null)
 
-  // Live order listener & kitchen bell chime for mobile orders
-  useEffect(() => {
-    const pollInterval = setInterval(async () => {
-      try {
-        const freshOrders = await getGrabAndGoOrders({ dateFilter })
-        if (freshOrders && freshOrders.length > lastKnownOrderCount) {
-          const newest = freshOrders[0]
-          setNewOrderAlert({ id: newest.orderNumber, customerName: newest.customerName })
-          playKitchenChime()
-          setOrders(freshOrders)
-          setLastKnownOrderCount(freshOrders.length)
-          const freshAnalytics = await getGrabAndGoAnalytics(dateFilter)
-          setAnalytics(freshAnalytics)
-        } else if (freshOrders && freshOrders.length !== orders.length) {
-          setOrders(freshOrders)
-          setLastKnownOrderCount(freshOrders.length)
-        }
-      } catch {}
-    }, 15000)
+  const refreshOmsOrders = useCallback(async () => {
+    setIsSyncingOms(true)
+    try {
+      const res = await fetch("/api/dashboard/grab-and-go/orders", {
+        cache: "no-store",
+      })
+      if (!res.ok) return
+      const data = (await res.json()) as {
+        orders?: OmsOrderDto[]
+        unreadAlertCount?: number
+        riders?: OmsRiderDto[]
+      }
+      if (Array.isArray(data.orders)) {
+        setOmsOrders(data.orders)
+        setUnreadAlertCount(data.unreadAlertCount ?? 0)
 
-    return () => clearInterval(pollInterval)
-  }, [dateFilter, lastKnownOrderCount, orders.length])
+        const newAlerts = data.orders.filter(
+          (o) => o.unreadAlert && !seenAlertOrderIdsRef.current.has(o.id),
+        )
+        if (newAlerts.length > 0) {
+          newAlerts.forEach((a) => seenAlertOrderIdsRef.current.add(a.id))
+          setNewOrderAlert({
+            id: newAlerts[0].orderNumber,
+            customerName: newAlerts[0].customerName || "Customer",
+          })
+          playKitchenChime()
+        }
+      }
+      if (Array.isArray(data.riders)) {
+        setRiders(data.riders)
+      }
+    } catch {
+      // Transient fetch failure ignored cleanly
+    } finally {
+      setIsSyncingOms(false)
+    }
+  }, [])
+
+  const handleAcknowledgeAlerts = useCallback(
+    async (orderIds: string[]) => {
+      if (orderIds.length === 0) {
+        setNewOrderAlert(null)
+        return
+      }
+      await fetch("/api/dashboard/grab-and-go/orders/acknowledge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderIds }),
+      }).catch(() => null)
+      setNewOrderAlert(null)
+      await refreshOmsOrders()
+    },
+    [refreshOmsOrders],
+  )
+
+  const handleOrderMutated = useCallback((updatedOrder: OmsOrderDto) => {
+    setOmsOrders((prev) =>
+      prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o)),
+    )
+    setUnreadAlertCount((prev) =>
+      updatedOrder.unreadAlert ? prev : Math.max(0, prev - 1),
+    )
+  }, [])
+
+  // Live SSE + Polling fallback sync for Kitchen OMS & Sales History
+  useEffect(() => {
+    let eventSource: EventSource | null = null
+    if (typeof window !== "undefined" && typeof EventSource !== "undefined") {
+      try {
+        eventSource = new EventSource("/api/dashboard/grab-and-go/events")
+        eventSource.addEventListener("connected", () => setSseConnected(true))
+        eventSource.addEventListener("orders_updated", () => {
+          void refreshOmsOrders()
+          void getGrabAndGoOrders({ dateFilter }).then((freshOrders) => {
+            if (freshOrders) setOrders(freshOrders)
+          })
+          void getGrabAndGoAnalytics(dateFilter).then((freshAnalytics) => {
+            if (freshAnalytics) setAnalytics(freshAnalytics)
+          })
+        })
+        eventSource.onerror = () => {
+          setSseConnected(false)
+        }
+      } catch {
+        setSseConnected(false)
+      }
+    }
+
+    const pollInterval = setInterval(async () => {
+      await refreshOmsOrders()
+      try {
+        const [freshOrders, freshAnalytics] = await Promise.all([
+          getGrabAndGoOrders({ dateFilter }),
+          getGrabAndGoAnalytics(dateFilter),
+        ])
+        if (freshOrders) setOrders(freshOrders)
+        if (freshAnalytics) setAnalytics(freshAnalytics)
+      } catch {}
+    }, 12000)
+
+    return () => {
+      clearInterval(pollInterval)
+      if (eventSource) {
+        eventSource.close()
+      }
+    }
+  }, [dateFilter, refreshOmsOrders])
 
   // Catalog Manager state
   const [editingItem, setEditingItem] = useState<GrabAndGoMenuItem | null>(null)
@@ -380,21 +519,31 @@ export function GrabAndGoClient({
   }
 
   // Smart helpers for Tuta Grab & Go workflow
-  const takeawayItem = catalog.find((i) => i.name.toLowerCase().includes("take away"))
+  const takeawayItem = catalog.find(
+    (i) =>
+      i.slug === "thermal-takeaway-pack" ||
+      i.name.toLowerCase().replace(/\s+/g, "").includes("takeaway"),
+  )
   const hasTakeawayInPack = takeawayItem
     ? cart.some((c) => c.item.id === takeawayItem.id)
     : false
 
   const hasSwallowInPack = cart.some((c) => c.item.category === "Swallow")
-  const hasSoupInPack = cart.some((c) => c.item.category === "Soups")
-  const soupItems = catalog.filter((i) => i.category === "Soups" && i.isAvailable)
+  const hasSoupInPack = cart.some(
+    (c) => normalizeCounterCategory(c.item.category) === "Soups",
+  )
+  const soupItems = catalog.filter(
+    (i) => normalizeCounterCategory(i.category) === "Soups" && i.isAvailable,
+  )
 
   const packTotalAmount = cart.reduce((sum, c) => sum + c.item.price * c.quantity, 0)
   const packTotalPortions = cart.reduce((sum, c) => sum + c.quantity, 0)
 
   const filteredCatalog = catalog.filter((item) => {
     if (!item.isAvailable) return false
-    const matchesStation = selectedStation === "All" || item.category === selectedStation
+    const matchesStation =
+      selectedStation === "All" ||
+      normalizeCounterCategory(item.category) === selectedStation
     const matchesSearch =
       item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       item.category.toLowerCase().includes(searchQuery.toLowerCase())
@@ -598,16 +747,47 @@ export function GrabAndGoClient({
 
             {/* Mode Switcher */}
             <div className="inline-flex p-1 bg-black/50 backdrop-blur-md rounded-2xl border border-white/15">
+              {staffPermissions.canCreateCounterOrder && (
+                <button
+                  onClick={() => setActiveView("counter")}
+                  className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all ${
+                    activeView === "counter"
+                      ? "bg-emerald-500 text-black shadow-md shadow-emerald-500/20"
+                      : "text-zinc-300 hover:text-white"
+                  }`}
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>Counter</span>
+                </button>
+              )}
+
               <button
-                onClick={() => setActiveView("counter")}
+                onClick={() => setActiveView("kitchen")}
                 className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all ${
-                  activeView === "counter"
-                    ? "bg-emerald-500 text-black shadow-md shadow-emerald-500/20"
+                  activeView === "kitchen"
+                    ? "bg-amber-400 text-black shadow-md shadow-amber-400/20"
                     : "text-zinc-300 hover:text-white"
                 }`}
               >
-                <Zap className="w-3.5 h-3.5" />
-                <span>Counter</span>
+                <UtensilsCrossed className="w-3.5 h-3.5" />
+                <span>
+                  Kitchen OMS (
+                  {
+                    omsOrders.filter(
+                      (o) =>
+                        o.status !== "COMPLETED" &&
+                        o.status !== "REJECTED" &&
+                        o.status !== "CANCELLED" &&
+                        o.status !== "REFUNDED",
+                    ).length
+                  }
+                  )
+                </span>
+                {unreadAlertCount > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-black animate-pulse">
+                    {unreadAlertCount}
+                  </span>
+                )}
               </button>
 
               <button
@@ -645,12 +825,12 @@ export function GrabAndGoClient({
           <div className="flex items-center gap-2">
             <button
               onClick={() => {
-                setActiveView("history")
+                setActiveView("kitchen")
                 setNewOrderAlert(null)
               }}
               className="px-4 py-2 rounded-xl bg-emerald-500 text-black font-extrabold text-xs uppercase tracking-wider hover:bg-emerald-400 transition-colors shadow-md"
             >
-              View Ticket ❯
+              Open Kitchen Queue ❯
             </button>
             <button
               onClick={() => setNewOrderAlert(null)}
@@ -660,6 +840,25 @@ export function GrabAndGoClient({
             </button>
           </div>
         </div>
+      )}
+
+      {/* =====================================================================
+          VIEW 0: LIVE KITCHEN & DISPATCH OMS QUEUE
+         ===================================================================== */}
+      {activeView === "kitchen" && (
+        <OmsKitchenBoard
+          orders={omsOrders}
+          riders={riders}
+          staffRole={staffRole}
+          permissions={staffPermissions}
+          unreadAlertCount={unreadAlertCount}
+          isRefreshing={isSyncingOms}
+          sseConnected={sseConnected}
+          onRefresh={refreshOmsOrders}
+          onAcknowledgeAlerts={handleAcknowledgeAlerts}
+          onOrderMutated={handleOrderMutated}
+          onRiderCreated={(newRider) => setRiders((prev) => [...prev, newRider])}
+        />
       )}
 
       {/* =====================================================================
@@ -686,7 +885,7 @@ export function GrabAndGoClient({
 
                 {GRAB_AND_GO_CATEGORIES.map((category) => {
                   const count = catalog.filter(
-                    (i) => i.category === category && i.isAvailable
+                    (i) => normalizeCounterCategory(i.category) === category && i.isAvailable
                   ).length
                   const isSelected = selectedStation === category
                   return (
@@ -771,7 +970,7 @@ export function GrabAndGoClient({
               <div className="space-y-6">
                 {GRAB_AND_GO_CATEGORIES.map((category) => {
                   const stationItems = filteredCatalog.filter(
-                    (i) => i.category === category
+                    (i) => normalizeCounterCategory(i.category) === category
                   )
                   if (stationItems.length === 0) return null
                   const meta = STATION_META[category] || {

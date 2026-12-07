@@ -1,112 +1,135 @@
-import { NextResponse } from "next/server"
-import { prisma } from "@/lib/prisma"
-
-const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
-}
+import { prisma } from "@/lib/prisma";
+import {
+  DEFAULT_DELIVERY_ZONES,
+  OFFICIAL_MENU_CATALOG,
+} from "@/lib/oms/constants";
+import { handleOmsOptions, omsJson } from "@/lib/oms/http";
+import { ensureOmsCatalogAndZones } from "@/lib/oms/schema-guard";
 
 export async function OPTIONS() {
-  return new NextResponse(null, {
-    status: 204,
-    headers: CORS_HEADERS,
-  })
+  return handleOmsOptions();
 }
-
-// Official Tuta Grab & Go fallback catalog
-const FALLBACK_GRAB_AND_GO_MENU = [
-  // Rice
-  { id: "rice-jollof", name: "Jollof Rice", price: 500, category: "Rice", desc: "Signature firewood-smoked long-grain jollof rice.", prepTime: "5 - 10 mins", image: "https://images.unsplash.com/photo-1604382354936-07c5d9983bd3?w=600&auto=format&fit=crop" },
-  { id: "rice-fried", name: "Fried Rice", price: 500, category: "Rice", desc: "Fluffy wok-tossed seasoned rice with sweet corn, carrots, and spring onions.", prepTime: "5 - 10 mins", image: "https://images.unsplash.com/photo-1512058564366-18510be2db19?w=600&auto=format&fit=crop" },
-  { id: "rice-native", name: "Native Rice", price: 700, category: "Rice", desc: "Aromatic palm oil jollof rice cooked with smoked fish, crayfish, and scent leaves.", prepTime: "5 - 10 mins", image: "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=600&auto=format&fit=crop" },
-  { id: "rice-white", name: "White Rice", price: 500, category: "Rice", desc: "Steamed fluffy white rice portion.", prepTime: "5 mins", image: "https://images.unsplash.com/photo-1516684732162-798a0062be99?w=600&auto=format&fit=crop" },
-
-  // Swallow & Soups
-  { id: "swallow-eba", name: "Eba", price: 500, category: "Swallow & Soup", desc: "Yellow cassava swallow served with choice of Egusi or Efo Riro.", prepTime: "5 - 10 mins", image: "https://images.unsplash.com/photo-1547592180-85f173990554?w=600&auto=format&fit=crop" },
-  { id: "swallow-semo", name: "Semo", price: 500, category: "Swallow & Soup", desc: "Silky semovita swallow served with choice of Egusi or Efo Riro.", prepTime: "5 - 10 mins", image: "https://images.unsplash.com/photo-1540420773420-3366772f4999?w=600&auto=format&fit=crop" },
-  { id: "swallow-poundo", name: "Poundo", price: 700, category: "Swallow & Soup", desc: "Pounded yam portion served with savory soup.", prepTime: "5 - 10 mins", image: "https://images.unsplash.com/photo-1514944298352-7e181e1a5349?w=600&auto=format&fit=crop" },
-  { id: "soup-egusi", name: "Egusi Soup", price: 0, category: "Swallow & Soup", desc: "Rich melon seed soup with bitter leaf and crayfish.", prepTime: "5 mins", image: "https://images.unsplash.com/photo-1547592180-85f173990554?w=600&auto=format&fit=crop" },
-  { id: "soup-efo", name: "Efo Riro", price: 0, category: "Swallow & Soup", desc: "Savory Lagos-style spinach vegetable soup.", prepTime: "5 mins", image: "https://images.unsplash.com/photo-1514944298352-7e181e1a5349?w=600&auto=format&fit=crop" },
-
-  // Proteins
-  { id: "prot-turkey", name: "Turkey", price: 4000, category: "Proteins", desc: "Crispy grilled peppered turkey wing portion.", prepTime: "5 - 10 mins", image: "https://images.unsplash.com/photo-1527477378408-1bc43f07a4e9?w=600&auto=format&fit=crop" },
-  { id: "prot-chicken", name: "Chicken", price: 3000, category: "Proteins", desc: "Crispy fried peppered chicken piece.", prepTime: "5 - 10 mins", image: "https://images.unsplash.com/photo-1626082927389-6cd097cdc6ec?w=600&auto=format&fit=crop" },
-  { id: "prot-fish", name: "Fish", price: 1500, category: "Proteins", desc: "Fried seasoned fish portion.", prepTime: "5 mins", image: "https://images.unsplash.com/photo-1544025162-d76694265947?w=600&auto=format&fit=crop" },
-  { id: "prot-goat", name: "Goat Meat", price: 1000, category: "Proteins", desc: "Tender spicy goat meat chunk.", prepTime: "5 mins", image: "https://images.unsplash.com/photo-1541832676-9b763b0239ab?w=600&auto=format&fit=crop" },
-  { id: "prot-beef", name: "Beef", price: 500, category: "Proteins", desc: "Seasoned beef chunk.", prepTime: "5 mins", image: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600&auto=format&fit=crop" },
-  { id: "prot-egg", name: "Egg", price: 500, category: "Proteins", desc: "Boiled or fried egg.", prepTime: "5 mins", image: "https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=600&auto=format&fit=crop" },
-
-  // Sides & Shawarma
-  { id: "side-shawarma", name: "Shawarma", price: 2500, category: "Sides & Shawarma", desc: "Double-wrapped juicy chicken or beef shawarma with sausages.", prepTime: "10 - 15 mins", image: "https://images.unsplash.com/photo-1529006557810-274b9b2fc783?w=600&auto=format&fit=crop" },
-  { id: "side-plantain", name: "Plantain (Dodo)", price: 500, category: "Sides & Shawarma", desc: "Sweet golden ripe fried plantains.", prepTime: "5 mins", image: "https://images.unsplash.com/photo-1512058564366-18510be2db19?w=600&auto=format&fit=crop" },
-  { id: "side-salad", name: "Salad", price: 500, category: "Sides & Shawarma", desc: "Fresh cabbage, carrot, and sweet corn salad with dressing.", prepTime: "5 mins", image: "https://images.unsplash.com/photo-1540420773420-3366772f4999?w=600&auto=format&fit=crop" },
-
-  // Drinks
-  { id: "dr-zobo", name: "Zobo Special", price: 1000, category: "Drinks", desc: "Chilled pure hibiscus and ginger infusion.", prepTime: "2 mins", image: "https://images.unsplash.com/photo-1551024709-8f23befc6f87?w=600&auto=format&fit=crop" },
-  { id: "dr-juice", name: "Juice", price: 1500, category: "Drinks", desc: "Chilled fruit juice pack.", prepTime: "2 mins", image: "https://images.unsplash.com/photo-1600271886742-f049cd451bba?w=600&auto=format&fit=crop" },
-  { id: "dr-coke", name: "Coke", price: 500, category: "Drinks", desc: "Chilled Coca-Cola 50cl.", prepTime: "2 mins", image: "https://images.unsplash.com/photo-1622483767028-3f66f32aef97?w=600&auto=format&fit=crop" },
-  { id: "dr-sprite", name: "Sprite", price: 500, category: "Drinks", desc: "Chilled Sprite 50cl.", prepTime: "2 mins", image: "https://images.unsplash.com/photo-1625772299848-391b6a87d7b3?w=600&auto=format&fit=crop" },
-  { id: "dr-water-300", name: "Water (Bottle)", price: 300, category: "Drinks", desc: "Chilled bottled table water.", prepTime: "2 mins", image: "https://images.unsplash.com/photo-1548839140-29a749e1bc4e?w=600&auto=format&fit=crop" },
-
-  // Extras
-  { id: "extra-takeaway", name: "Take Away Pack", price: 300, category: "Extras", desc: "Hygienic sealed takeaway pack.", prepTime: "Instant", image: "https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=600&auto=format&fit=crop" },
-  { id: "extra-water-200", name: "Water (Cup)", price: 200, category: "Extras", desc: "Sealed pure drinking water portion.", prepTime: "Instant", image: "https://images.unsplash.com/photo-1548839140-29a749e1bc4e?w=600&auto=format&fit=crop" },
-]
 
 export async function GET() {
   try {
-    const grabAndGoDbItems: any[] = await prisma
-      .$queryRawUnsafe<any[]>(
-        `SELECT "id", "name", "price", "category", "stock", "isAvailable"
-         FROM "GrabAndGoItem"
-         WHERE "isAvailable" = true
-         ORDER BY "name" ASC`
-      )
-      .catch(() => [])
+    await ensureOmsCatalogAndZones();
 
-    if (grabAndGoDbItems && grabAndGoDbItems.length > 0) {
-      const items = grabAndGoDbItems.map((item) => {
-        const fallback = FALLBACK_GRAB_AND_GO_MENU.find(
-          (f) => f.name.toLowerCase() === item.name.toLowerCase()
-        )
-        return {
-          id: item.id,
-          name: item.name,
-          price: Number(item.price),
-          category: item.category || fallback?.category || "Meals",
-          desc: fallback?.desc || `Freshly prepared ${item.name} from Tuta Grab & Go counter.`,
-          prepTime: fallback?.prepTime || "5 - 10 mins",
-          stock: item.stock,
-          image: fallback?.image || "https://images.unsplash.com/photo-1604382354936-07c5d9983bd3?w=600&auto=format&fit=crop",
-        }
-      })
+    const [dbItems, dbZones] = await Promise.all([
+      prisma.grabAndGoItem.findMany({
+        orderBy: [{ sortOrder: "asc" }, { category: "asc" }, { name: "asc" }],
+      }),
+      prisma.deliveryZone.findMany({
+        where: { isActive: true },
+        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      }),
+    ]);
 
-      const categories = Array.from(new Set(items.map((i) => i.category)))
+    const items = dbItems.map((item) => ({
+      id: item.id,
+      slug: item.slug,
+      name: item.name,
+      description: item.description,
+      imageUrl: item.imageUrl,
+      price: item.price,
+      category: item.category,
+      itemKind: item.itemKind,
+      prepTimeMinutes: item.prepTimeMinutes,
+      isCustomizable: item.isCustomizable,
+      isAvailable: item.isAvailable && item.stock > 0,
+      stock: item.stock,
+      sortOrder: item.sortOrder,
+    }));
 
-      return NextResponse.json(
-        {
-          success: true,
-          source: "database",
-          categories: ["All", ...categories],
-          items,
-        },
-        { headers: CORS_HEADERS }
-      )
-    }
-  } catch (e) {
-    console.warn("Using fallback Grab & Go menu data:", e)
-  }
+    const availableItems = items.filter((i) => i.isAvailable);
 
-  // Fallback
-  const categories = Array.from(new Set(FALLBACK_GRAB_AND_GO_MENU.map((i) => i.category)))
-  return NextResponse.json(
-    {
+    const deliveryZones = dbZones.map((z) => ({
+      id: z.id,
+      slug: z.slug,
+      name: z.name,
+      corridor: z.corridor,
+      deliveryFee: z.deliveryFee,
+      etaMinMinutes: z.etaMinMinutes,
+      etaMaxMinutes: z.etaMaxMinutes,
+      isActive: z.isActive,
+    }));
+
+    return omsJson({
       success: true,
-      source: "fallback",
-      categories: ["All", ...categories],
-      items: FALLBACK_GRAB_AND_GO_MENU,
-    },
-    { headers: CORS_HEADERS }
-  )
+      source: "database",
+      currency: "NGN",
+      items,
+      groups: {
+        mains: availableItems.filter(
+          (i) => i.category === "Rice" || i.category === "Swallow" || i.category === "Specialty",
+        ),
+        soups: availableItems.filter((i) => i.category === "Soup" || i.itemKind === "SOUP"),
+        proteins: availableItems.filter(
+          (i) => i.category === "Protein" || i.itemKind === "PROTEIN",
+        ),
+        sides: availableItems.filter((i) => i.category === "Side" || i.itemKind === "SIDE"),
+        drinks: availableItems.filter((i) => i.category === "Drink" || i.itemKind === "DRINK"),
+        takeawayPack:
+          items.find((i) => i.slug === "thermal-takeaway-pack") ?? null,
+      },
+      deliveryZones,
+      fulfillmentOptions: [
+        {
+          type: "PICKUP",
+          label: "Express Counter Pickup",
+          fee: 0,
+          description: "Zero delivery fee — collect with your daily #TGG pickup code.",
+        },
+        {
+          type: "DELIVERY",
+          label: "Doorstep Delivery",
+          fee: null,
+          description: "Zone-priced Mowe corridor rider dispatch.",
+        },
+      ],
+    });
+  } catch (err) {
+    console.error("[GET /api/mobile/menu] Falling back to authoritative constants:", err);
+    const items = OFFICIAL_MENU_CATALOG.map((c) => ({
+      id: c.slug,
+      slug: c.slug,
+      name: c.name,
+      description: c.description,
+      imageUrl: c.imageUrl ?? null,
+      price: c.price,
+      category: c.category,
+      itemKind: c.itemKind,
+      prepTimeMinutes: c.prepTimeMinutes,
+      isCustomizable: c.isCustomizable,
+      isAvailable: true,
+      stock: 500,
+      sortOrder: c.sortOrder,
+    }));
+
+    return omsJson({
+      success: true,
+      source: "canonical_fallback",
+      currency: "NGN",
+      items,
+      groups: {
+        mains: items.filter(
+          (i) => i.category === "Rice" || i.category === "Swallow" || i.category === "Specialty",
+        ),
+        soups: items.filter((i) => i.category === "Soup"),
+        proteins: items.filter((i) => i.category === "Protein"),
+        sides: items.filter((i) => i.category === "Side"),
+        drinks: items.filter((i) => i.category === "Drink"),
+        takeawayPack: items.find((i) => i.slug === "thermal-takeaway-pack") ?? null,
+      },
+      deliveryZones: DEFAULT_DELIVERY_ZONES.map((z) => ({
+        id: z.slug,
+        slug: z.slug,
+        name: z.name,
+        corridor: z.corridor,
+        deliveryFee: z.deliveryFee,
+        etaMinMinutes: z.etaMinMinutes,
+        etaMaxMinutes: z.etaMaxMinutes,
+        isActive: true,
+      })),
+    });
+  }
 }

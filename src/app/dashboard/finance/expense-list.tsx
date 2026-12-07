@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { deleteExpense } from "@/app/actions/finance-actions"
+import { deleteExpense, type ExpenseLedgerItem } from "@/app/actions/finance-actions"
 import { Button } from "@/components/ui/button"
 import { Trash2, Loader2, Search } from "lucide-react"
 import { Input } from "@/components/ui/input"
@@ -17,7 +17,15 @@ const categoryBadgeStyles: Record<string, { label: string; style: string }> = {
   OTHER: { label: "General", style: "bg-muted text-muted-foreground border-border" },
 }
 
-export function ExpenseList({ expenses, isAdmin = true }: { expenses: any[]; isAdmin?: boolean }) {
+export function ExpenseList({
+  expenses,
+  isAdmin = true,
+  onDeleted,
+}: {
+  expenses: ExpenseLedgerItem[]
+  isAdmin?: boolean
+  onDeleted?: () => void
+}) {
   const [loadingId, setLoadingId] = useState<string | null>(null)
   const [search, setSearch] = useState("")
 
@@ -25,8 +33,11 @@ export function ExpenseList({ expenses, isAdmin = true }: { expenses: any[]; isA
     if (!isAdmin) return
     if (!confirm("Are you sure you want to delete this expense record?")) return
     setLoadingId(id)
-    await deleteExpense(id)
+    const res = await deleteExpense(id)
     setLoadingId(null)
+    if (res?.success && onDeleted) {
+      onDeleted()
+    }
   }
 
   const filtered = expenses.filter(e => {

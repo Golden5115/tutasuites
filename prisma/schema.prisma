@@ -125,7 +125,11 @@ model SiteSettings {
 
 enum Role {
   ADMIN
+  MANAGER
   FRONT_DESK
+  KITCHEN_STAFF
+  DISPATCHER
+  DELIVERY_RIDER
 }
 
 model User {
@@ -263,48 +267,114 @@ model RestaurantOrderItem {
 
 
 model GrabAndGoItem {
-  id          String              @id @default(cuid())
-  name        String              @unique
-  price       Float
-  category    String              @default("Rice")
-  isAvailable Boolean             @default(true)
-  stock       Int                 @default(500)
-  createdAt   DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt
-  orderItems  GrabAndGoOrderItem[]
+  id                String               @id @default(cuid())
+  name              String               @unique
+  slug              String?              @unique
+  description       String?
+  imageUrl          String?
+  price             Float
+  category          String               @default("Rice")
+  itemKind          String               @default("MAIN")
+  prepTimeMinutes   Int                  @default(15)
+  sortOrder         Int                  @default(100)
+  isCustomizable    Boolean              @default(false)
+  allowedAddonsJson String?
+  isAvailable       Boolean              @default(true)
+  stock             Int                  @default(500)
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+  orderItems        GrabAndGoOrderItem[]
 }
 
 model GrabAndGoOrder {
-  id            String               @id @default(cuid())
-  orderNumber   String               @unique
-  customerId    String?
-  customer      MobileCustomer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  customerName  String?
-  orderType     String               @default("TAKEAWAY")
-  paymentMethod String               @default("CASH")
-  cashierName   String?
-  status        String               @default("COMPLETED")
-  totalAmount   Float
-  notes         String?
-  items         GrabAndGoOrderItem[]
-  createdAt     DateTime             @default(now())
-  updatedAt     DateTime             @updatedAt
+  id                     String                 @id @default(cuid())
+  orderNumber            String                 @unique
+  trackingToken          String?                @unique
+  pickupToken            String?
+  pickupTokenDate        String?
+  source                 String                 @default("COUNTER_POS")
+  fulfillmentType        String                 @default("PICKUP")
+  customerId             String?
+  customer               MobileCustomer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerName           String?
+  customerPhone          String?
+  customerEmail          String?
+  orderType              String                 @default("TAKEAWAY")
+  paymentMethod          String                 @default("CASH")
+  paymentStatus          String                 @default("PAID")
+  paymentReference       String?
+  paymentVerifiedAt      DateTime?
+  paymentVerifiedById    String?
+  currency               String                 @default("NGN")
+  subtotalAmount         Float                  @default(0)
+  deliveryFee            Float                  @default(0)
+  serviceFee             Float                  @default(0)
+  packagingFee           Float                  @default(0)
+  discountAmount         Float                  @default(0)
+  cashierName            String?
+  status                 String                 @default("COMPLETED")
+  totalAmount            Float
+  notes                  String?
+  customerNotes          String?
+  kitchenNotes           String?
+  deliveryZoneId         String?
+  deliveryZone           DeliveryZone?          @relation(fields: [deliveryZoneId], references: [id], onDelete: SetNull)
+  deliveryZoneName       String?
+  deliveryAddress        String?
+  deliveryLandmark       String?
+  deliveryInstructions   String?
+  estimatedPrepMinutes   Int?
+  estimatedReadyAt       DateTime?
+  estimatedDeliveryAt    DateTime?
+  acceptedAt             DateTime?
+  preparingAt            DateTime?
+  readyAt                DateTime?
+  dispatchedAt           DateTime?
+  completedAt            DateTime?
+  rejectedAt             DateTime?
+  rejectedReason         String?
+  cancelledAt            DateTime?
+  cancelledByRole        String?
+  cancelledReason        String?
+  refundedAt             DateTime?
+  unreadAlert            Boolean                @default(false)
+  alertAcknowledgedAt    DateTime?
+  alertAcknowledgedById  String?
+  version                Int                    @default(1)
+  idempotencyKey         String?                @unique
+  items                  GrabAndGoOrderItem[]
+  events                 OrderEvent[]
+  payments               PaymentTransaction[]
+  assignment             OrderAssignment?
+  notifications          CustomerNotification[]
+  outboxEntries          NotificationOutbox[]
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
 
+  @@unique([pickupTokenDate, pickupToken])
   @@index([customerId])
+  @@index([status, createdAt])
+  @@index([source, status])
+  @@index([fulfillmentType, status])
+  @@index([createdAt])
 }
 
 model GrabAndGoOrderItem {
-  id         String         @id @default(cuid())
-  orderId    String
-  order      GrabAndGoOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  itemId     String
-  item       GrabAndGoItem  @relation(fields: [itemId], references: [id])
-  itemName   String
-  category   String
-  quantity   Int            @default(1)
-  unitPrice  Float
-  totalPrice Float
-  createdAt  DateTime       @default(now())
+  id                  String         @id @default(cuid())
+  orderId             String
+  order               GrabAndGoOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  itemId              String
+  item                GrabAndGoItem  @relation(fields: [itemId], references: [id])
+  itemName            String
+  category            String
+  quantity            Int            @default(1)
+  unitPrice           Float
+  addonsTotal         Float          @default(0)
+  totalPrice          Float
+  addonsJson          String?
+  addonsSummary       String?
+  specialInstructions String?
+  createdAt           DateTime       @default(now())
 }
 
 model MobileCustomer {
@@ -320,6 +390,8 @@ model MobileCustomer {
   lockedUntil         DateTime?
   sessions            MobileCustomerSession[]
   orders              GrabAndGoOrder[]
+  notifications       CustomerNotification[]
+  pushTokens          CustomerPushToken[]
   createdAt           DateTime                @default(now())
   updatedAt           DateTime                @updatedAt
 
@@ -373,4 +445,157 @@ model MobileAuthRateLimit {
   windowStart  DateTime  @default(now())
   blockedUntil DateTime?
   updatedAt    DateTime  @updatedAt
+}
+
+model OrderSequence {
+  year      Int      @id
+  lastValue Int      @default(0)
+  updatedAt DateTime @updatedAt
+}
+
+model OrderEvent {
+  id           String         @id @default(cuid())
+  orderId      String
+  order        GrabAndGoOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  eventType    String
+  fromStatus   String?
+  toStatus     String?
+  actorType    String
+  actorId      String?
+  actorName    String?
+  actorRole    String?
+  reason       String?
+  metadataJson String?
+  createdAt    DateTime       @default(now())
+
+  @@index([orderId, createdAt])
+  @@index([createdAt])
+}
+
+model PaymentTransaction {
+  id             String         @id @default(cuid())
+  orderId        String
+  order          GrabAndGoOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  provider       String
+  reference      String         @unique
+  amount         Float
+  currency       String         @default("NGN")
+  status         String
+  verifiedById   String?
+  verifiedByName String?
+  verifiedAt     DateTime?
+  proofNote      String?
+  rawPayloadJson String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([orderId])
+}
+
+model DeliveryZone {
+  id            String           @id @default(cuid())
+  slug          String           @unique
+  name          String           @unique
+  corridor      String           @default("Mowe-Ibafo-Magboro")
+  deliveryFee   Float
+  etaMinMinutes Int              @default(20)
+  etaMaxMinutes Int              @default(40)
+  isActive      Boolean          @default(true)
+  sortOrder     Int              @default(100)
+  orders        GrabAndGoOrder[]
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+}
+
+model RiderProfile {
+  id          String            @id @default(cuid())
+  userId      String?           @unique
+  name        String
+  phone       String
+  vehicleType String            @default("Motorbike")
+  plateNumber String?
+  isActive    Boolean           @default(true)
+  isAvailable Boolean           @default(true)
+  currentZone String?
+  assignments OrderAssignment[]
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+}
+
+model OrderAssignment {
+  id              String         @id @default(cuid())
+  orderId         String         @unique
+  order           GrabAndGoOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  riderId         String?
+  rider           RiderProfile?  @relation(fields: [riderId], references: [id], onDelete: SetNull)
+  riderUserId     String?
+  riderName       String
+  riderPhone      String
+  vehicleInfo     String?
+  assignedById    String?
+  assignedByName  String?
+  assignedAt      DateTime       @default(now())
+  pickedUpAt      DateTime?
+  deliveredAt     DateTime?
+  deliveryNote    String?
+  confirmationPin String?
+  updatedAt       DateTime       @updatedAt
+
+  @@index([riderId])
+  @@index([riderUserId])
+}
+
+model CustomerNotification {
+  id          String          @id @default(cuid())
+  customerId  String
+  customer    MobileCustomer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orderId     String?
+  order       GrabAndGoOrder? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  orderNumber String?
+  title       String
+  body        String
+  type        String          @default("ORDER_STATUS")
+  isRead      Boolean         @default(false)
+  readAt      DateTime?
+  createdAt   DateTime        @default(now())
+
+  @@index([customerId, createdAt])
+  @@index([customerId, isRead])
+}
+
+model CustomerPushToken {
+  id            String         @id @default(cuid())
+  customerId    String
+  customer      MobileCustomer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  expoPushToken String         @unique
+  platform      String         @default("android")
+  deviceName    String?
+  isActive      Boolean        @default(true)
+  lastSeenAt    DateTime       @default(now())
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@index([customerId])
+}
+
+model NotificationOutbox {
+  id          String          @id @default(cuid())
+  orderId     String?
+  order       GrabAndGoOrder? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  customerId  String?
+  channel     String
+  recipient   String?
+  dedupeKey   String          @unique
+  subject     String?
+  title       String
+  body        String
+  payloadJson String?
+  status      String          @default("PENDING")
+  attempts    Int             @default(0)
+  lastError   String?
+  sentAt      DateTime?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([status, createdAt])
 }

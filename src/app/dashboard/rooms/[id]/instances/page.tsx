@@ -3,14 +3,20 @@ import { auth } from "@/auth"
 import { redirect } from "next/navigation"
 import { InstancesClient } from "./instances-client"
 
-export default async function PhysicalRoomsPage({ params }: { params: { id: string } }) {
+export default async function PhysicalRoomsPage({
+  params,
+}: {
+  params: Promise<{ id: string }>
+}) {
   const session = await auth()
-  if (!session || (session.user as any)?.role !== "ADMIN") {
+  if (!session || (session.user as { role?: string } | undefined)?.role !== "ADMIN") {
     redirect("/dashboard")
   }
 
+  const { id } = await params
+
   const roomType = await prisma.roomType.findUnique({
-    where: { id: params.id },
+    where: { id },
     include: {
       rooms: {
         orderBy: {

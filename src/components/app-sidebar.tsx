@@ -67,8 +67,14 @@ const items = [
 export async function AppSidebar() {
   const session = await auth()
 
-  const userModules = (session?.user as any)?.modules || []
-  const isAdmin = (session?.user as any)?.role === "ADMIN"
+  const userModules = (session?.user as { modules?: string[]; role?: string } | undefined)?.modules || []
+  const userRole = (session?.user as { role?: string } | undefined)?.role || ""
+  const isAdmin = userRole === "ADMIN"
+  const isOmsRole =
+    userRole === "MANAGER" ||
+    userRole === "KITCHEN_STAFF" ||
+    userRole === "DISPATCHER" ||
+    userRole === "DELIVERY_RIDER"
 
   const allItems = items.filter(item => {
     if (isAdmin) return true;
@@ -79,7 +85,7 @@ export async function AppSidebar() {
     }
 
     if (item.title === "Tuta Grab & Go") {
-      return userModules.includes("GRAB_AND_GO");
+      return isOmsRole || userModules.includes("GRAB_AND_GO");
     }
 
     if (item.title === "Finance & Analytics") {
